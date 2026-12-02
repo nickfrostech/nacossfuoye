@@ -37,6 +37,12 @@ export default async function sitemap() {
          priority: 0.8,
       },
       {
+         url: `${SITE_URL}/events/designathon-2027`,
+         lastModified: now,
+         changeFrequency: 'weekly',
+         priority: 0.85,
+      },
+      {
          url: `${SITE_URL}/governance`,
          lastModified: now,
          changeFrequency: 'monthly',
