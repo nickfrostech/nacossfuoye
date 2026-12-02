@@ -35,7 +35,7 @@ body {
 }
 
 .tiptap.ProseMirror {
-	font-family: "DM Sans", sans-serif;
+	font-family: var(--font-dm-sans), "DM Sans", sans-serif;
 }
 
 .simple-editor-wrapper {
@@ -159,20 +159,92 @@ body {
 		max-height: calc(100dvh - 1rem);
 	}
 
-	.simple-editor-content .tiptap.ProseMirror.simple-editor {
+	.split-mode .simple-editor-content .tiptap.ProseMirror.simple-editor {
 		padding: 1rem 1.5rem 30vh;
 	}
 }
 
-/* Memo Letterhead Content Typography & Spacing */
+/* Lock letterhead paper layout to exact desktop pixel geometry across all screens */
+[data-letterhead-paper="true"] {
+	-webkit-text-size-adjust: 100%;
+	-moz-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+	font-size: 16px;
+}
+
+/* Disable Blink/Android Chrome Text Autosizer (font boosting) on wide scaled blocks */
+[data-letterhead-paper="true"] p,
+[data-letterhead-paper="true"] li,
+[data-letterhead-paper="true"] h1,
+[data-letterhead-paper="true"] h2,
+[data-letterhead-paper="true"] h3,
+[data-letterhead-paper="true"] h4,
+[data-letterhead-paper="true"] blockquote,
+[data-letterhead-paper="true"] span {
+	max-height: 999999px;
+}
+
+/* Memo Letterhead Content Typography & Spacing (strict px/em units so mobile root font size cannot shift layout) */
 .memo-letterhead-content {
+	font-family: var(--font-dm-sans), "DM Sans", sans-serif;
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+
+	h1 {
+		font-size: 28px;
+		font-weight: 800;
+		line-height: 1.25;
+		margin-bottom: 8px;
+		margin-top: 16px;
+
+		&:first-child {
+			margin-top: 0;
+		}
+	}
+
+	h2 {
+		font-size: 22.4px;
+		font-weight: 700;
+		line-height: 1.3;
+		margin-bottom: 6.4px;
+		margin-top: 12px;
+
+		&:first-child {
+			margin-top: 0;
+		}
+	}
+
+	h3 {
+		font-size: 19.2px;
+		font-weight: 600;
+		line-height: 1.35;
+		margin-bottom: 5.6px;
+		margin-top: 8px;
+
+		&:first-child {
+			margin-top: 0;
+		}
+	}
+
+	h4 {
+		font-size: 16.8px;
+		font-weight: 600;
+		line-height: 1.4;
+		margin-bottom: 4px;
+		margin-top: 6.4px;
+
+		&:first-child {
+			margin-top: 0;
+		}
+	}
+
 	p {
 		line-height: 1.35;
 		min-height: 1.35em;
 	}
 
 	p:not(:first-child):not(td p):not(th p):not(li p) {
-		margin-top: 0.25rem;
+		margin-top: 4px;
 	}
 
 	p:empty,
@@ -181,12 +253,12 @@ body {
 	}
 
 	ol, ul {
-		margin-top: 0.35rem;
-		margin-bottom: 1rem;
+		margin-top: 5.6px;
+		margin-bottom: 16px;
 	}
 
 	li p {
-		margin-top: 0.15rem;
+		margin-top: 2.4px;
 	}
 }
 

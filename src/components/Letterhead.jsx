@@ -13,7 +13,7 @@ export const MEMO_CONFIGS = {
       pageNumberStyle: { top: '204px', left: '150px' },
       dateClass: 'absolute text-[12pt] text-black font-raleway font-extrabold text-left',
       dateStyle: { top: '183px', left: '605px' },
-      contentClass: 'absolute font-medium text-[14pt] w-[85%] text-left -translate-x-1/2 text-black leading-tight overflow-hidden',
+      contentClass: 'absolute font-medium text-[14pt] w-[675px] text-left -translate-x-1/2 text-black leading-tight overflow-hidden',
       contentStyle: { top: '230px', left: '50%', height: '745px', maxHeight: '745px' },
       safePrintHeight: 745,
    },
@@ -25,7 +25,7 @@ export const MEMO_CONFIGS = {
       pageNumberStyle: { top: '141px', left: '600px' },
       dateClass: 'absolute text-[12pt] text-black font-raleway font-bold text-left',
       dateStyle: { top: '87px', left: '580px' },
-      contentClass: 'absolute font-medium text-[14pt] w-[85%] text-left -translate-x-1/2 text-black leading-tight overflow-hidden',
+      contentClass: 'absolute font-medium text-[14pt] w-[675px] text-left -translate-x-1/2 text-black leading-tight overflow-hidden',
       contentStyle: { top: '220px', left: '50%', height: '767px', maxHeight: '755px' },
       safePrintHeight: 755,
    },
@@ -37,7 +37,7 @@ export const MEMO_CONFIGS = {
       pageNumberStyle: { top: '105px', left: '495px' },
       dateClass: 'absolute text-[12pt] text-white font-raleway text-left font-bold',
       dateStyle: { top: '84px', left: '670px' },
-      contentClass: 'absolute font-medium text-[14pt] w-[85%] text-left -translate-x-1/2 text-black leading-tight overflow-hidden',
+      contentClass: 'absolute font-medium text-[14pt] w-[675px] text-left -translate-x-1/2 text-black leading-tight overflow-hidden',
       contentStyle: { top: '240px', left: '50%', height: '720px', maxHeight: '700px' },
       safePrintHeight: 700,
    },
@@ -49,7 +49,7 @@ export const MEMO_CONFIGS = {
       pageNumberStyle: { top: '204px', left: '160px' },
       dateClass: 'absolute text-[12pt] text-black font-bold font-raleway text-left',
       dateStyle: { top: '183px', left: '585px' },
-      contentClass: 'absolute font-medium text-[14pt] w-[80%] text-left -translate-x-1/2 text-black leading-tight overflow-hidden',
+      contentClass: 'absolute font-medium text-[14pt] w-[635px] text-left -translate-x-1/2 text-black leading-tight overflow-hidden',
       contentStyle: { top: '250px', left: '50%', height: '765px', maxHeight: '765px' },
       safePrintHeight: 765,
    }
@@ -106,10 +106,13 @@ function Letterhead({
       const el = contentContainerRef.current;
       if (!el) return;
 
-      const timer = setTimeout(() => {
+      let cancelled = false;
+      const measureOverflow = () => {
+         if (cancelled || !contentContainerRef.current) return;
+         const target = contentContainerRef.current;
          const safeH = config.safePrintHeight || 740;
-         const isOver = el.scrollHeight > safeH + 10;
-         
+         const isOver = target.scrollHeight > safeH + 10;
+
          setIsOverflowing(prev => {
             if (prev !== isOver) {
                if (onOverflowChangeRef.current) {
@@ -120,11 +123,20 @@ function Letterhead({
             return prev;
          });
 
-         if (el.scrollTop !== 0) el.scrollTop = 0;
-         if (el.scrollLeft !== 0) el.scrollLeft = 0;
-      }, 180);
+         if (target.scrollTop !== 0) target.scrollTop = 0;
+         if (target.scrollLeft !== 0) target.scrollLeft = 0;
+      };
 
-      return () => clearTimeout(timer);
+      const timer = setTimeout(measureOverflow, 180);
+
+      if (typeof document !== 'undefined' && document.fonts?.ready) {
+         document.fonts.ready.then(measureOverflow);
+      }
+
+      return () => {
+         cancelled = true;
+         clearTimeout(timer);
+      };
    }, [content, config.safePrintHeight, pageNumber]);
 
    return (
