@@ -1,10 +1,20 @@
 import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+import { DESIGNATHON_CONFIG } from '@/data/designathon-2027';
 
 const ALLOWED_LEVELS = new Set(['100 Level', '200 Level', '300 Level', '400 Level']);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request) {
    try {
+      // Enforce registration deadline server-side (closes Dec 27, 2026 23:59:59 WAT)
+      if (new Date() > new Date(DESIGNATHON_CONFIG.submissionCloseIso)) {
+         return NextResponse.json(
+            { status: 'closed', message: 'Registration closed on December 27, 2026.' },
+            { status: 403 }
+         );
+      }
+
       const body = await request.json();
 
       const fullName = String(body?.fullName || '').trim();
@@ -96,6 +106,26 @@ export async function POST(request) {
             { status: 'error', message: result.message || 'Could not complete registration.' },
             { status: 500 }
          );
+      }
+
+      // Sync newly registered Matric/JAMB ID to Supabase so they can submit immediately
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (supabaseUrl && supabaseKey) {
+         try {
+            const supabase = createClient(supabaseUrl, supabaseKey);
+            await supabase.from('designathon_registrations').insert([
+               {
+                  matric_number: matricNumber,
+                  full_name: fullName,
+                  email,
+                  level,
+                  whatsapp: whatsapp || null,
+               },
+            ]);
+         } catch (syncErr) {
+            console.warn('Could not sync registration to Supabase:', syncErr?.message);
+         }
       }
 
       return NextResponse.json({

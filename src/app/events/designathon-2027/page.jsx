@@ -126,7 +126,8 @@ export default function Designathon2027Page() {
    const [fileError, setFileError] = useState('');
    const [subError, setSubError] = useState('');
    const [isSubmitting, setIsSubmitting] = useState(false);
-   const [submittedRef, setSubmittedRef] = useState(null);
+   const [uploadStatus, setUploadStatus] = useState('');
+   const [submittedResult, setSubmittedResult] = useState(null);
    const [copiedSubRef, setCopiedSubRef] = useState(false);
 
    useEffect(() => {
@@ -165,6 +166,11 @@ export default function Designathon2027Page() {
          minutes: Math.floor((diffMs / (1000 * 60)) % 60),
          seconds: Math.floor((diffMs / 1000) % 60),
       };
+   }, [now]);
+
+   const isSubmissionClosed = useMemo(() => {
+      if (!now) return false;
+      return now > new Date(DESIGNATHON_CONFIG.submissionCloseIso);
    }, [now]);
 
    const isSubmissionOpen = useMemo(() => {
@@ -356,56 +362,135 @@ export default function Designathon2027Page() {
       }
 
       setIsSubmitting(true);
+      setUploadStatus('Verifying registration...');
       const referenceCode = subData.matricNumber.trim().toUpperCase();
+      const normalizedEmail = subData.email.trim().toLowerCase();
 
       try {
          const supabase = createClient();
-         const fileExt = designFile.name.split('.').pop()?.toLowerCase() || 'png';
-         const safeMatric = referenceCode.replace(/[^a-zA-Z0-9_-]/g, '_');
-         const storagePath = `designathon-2027/${safeMatric}.${fileExt}`;
 
-         let uploadedPath = null;
-         const { data: uploadData } = await supabase.storage
-            .from('designathon-submissions')
-            .upload(storagePath, designFile, { upsert: false });
+         // 1. Verify student is registered and hasn't already submitted (before uploading 20 MB file)
+         const { data: eligibility, error: eligError } = await supabase.rpc(
+            'check_designathon_eligibility',
+            { p_matric: referenceCode }
+         );
 
-         if (uploadData?.path) {
-            uploadedPath = uploadData.path;
+         if (eligError) {
+            throw new Error('Could not verify your registration right now. Please try again.');
          }
 
+         if (!eligibility?.registered) {
+            setSubError(
+               'This Matric / JAMB number is not registered yet. Please register on the "1. Register" tab first.'
+            );
+            return;
+         }
+
+         if (eligibility?.already_submitted) {
+            setSubError(
+               'A design has already been submitted for this Matric / JAMB number. Only 1 entry is permitted per participant.'
+            );
+            return;
+         }
+
+         // 2. Direct binary upload to Supabase Storage (handles up to 20 MB cleanly)
+         setUploadStatus('Uploading your design...');
+         const fileExt = designFile.name.split('.').pop()?.toLowerCase() || 'png';
+         const safeMatric = referenceCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+         const storagePath = `designathon-2027/${safeMatric}_${Date.now()}.${fileExt}`;
+
+         const { data: uploadData, error: uploadError } = await supabase.storage
+            .from('designathon-submissions')
+            .upload(storagePath, designFile, {
+               upsert: false,
+               contentType: designFile.type,
+            });
+
+         if (uploadError || !uploadData?.path) {
+            throw new Error(uploadError?.message || 'Failed to upload design image. Please check your connection and try again.');
+         }
+
+         // 3. Save submission record to Supabase Postgres (enforces 1 entry per matric & email)
+         setUploadStatus('Saving your entry...');
          const parsedTools = subData.toolsUsed
             .split(',')
             .map((t) => t.trim())
             .filter(Boolean);
 
-         await supabase.from('designathon_submissions').insert([
+         const { error: insertError } = await supabase.from('designathon_submissions').insert([
             {
                reference_code: referenceCode,
+               matric_number: referenceCode,
                full_name: subData.fullName.trim(),
-               matric_number: subData.matricNumber.trim().toUpperCase(),
                level: subData.level,
-               email: subData.email.trim().toLowerCase(),
+               email: normalizedEmail,
                whatsapp: subData.whatsapp.trim() || null,
-               tools_used: parsedTools.length > 0 ? parsedTools : null,
+               tools_used: parsedTools,
                concept: subData.concept.trim(),
-               file_path: uploadedPath,
+               file_path: uploadData.path,
                file_name: designFile.name,
+               file_size: designFile.size,
                originality_confirmed: subData.originalityConfirmed,
                rules_agreed: subData.rulesAgreed,
             },
          ]);
 
-         setSubmittedRef(referenceCode);
+         if (insertError) {
+            if (insertError.code === '23505') {
+               setSubError(
+                  'An entry with this Matric / JAMB number or email has already been submitted.'
+               );
+               return;
+            }
+            if (insertError.code === '23503') {
+               setSubError(
+                  'This Matric / JAMB number is not registered yet. Please register on the "1. Register" tab first.'
+               );
+               return;
+            }
+            throw new Error(insertError.message || 'Could not save your submission. Please try again.');
+         }
+
+         // 4. Send confirmation email (best-effort)
+         let emailSent = false;
+         try {
+            const notifyRes = await fetch('/api/designathon/notify-submission', {
+               method: 'POST',
+               headers: { 'Content-Type': 'application/json' },
+               body: JSON.stringify({
+                  fullName: subData.fullName.trim(),
+                  matricNumber: referenceCode,
+                  level: subData.level,
+                  email: normalizedEmail,
+                  fileName: designFile.name,
+                  toolsUsed: parsedTools,
+               }),
+            });
+            if (notifyRes.ok) {
+               const notifyJson = await notifyRes.json();
+               emailSent = Boolean(notifyJson.studentEmailSent);
+            }
+         } catch {
+            // Non-blocking: submission is already safely saved in Supabase
+         }
+
+         setSubmittedResult({
+            referenceCode,
+            email: normalizedEmail,
+            fileName: designFile.name,
+            emailSent,
+         });
       } catch (err) {
-         console.warn('Designathon submission fallback:', err);
-         setSubmittedRef(referenceCode);
+         console.error('Designathon submission error:', err);
+         setSubError(err?.message || 'Unable to submit your design right now. Please try again.');
       } finally {
          setIsSubmitting(false);
+         setUploadStatus('');
       }
    };
 
    const handleResetSub = () => {
-      setSubmittedRef(null);
+      setSubmittedResult(null);
       setSubError('');
       setSubData({
          fullName: '',
@@ -1035,7 +1120,26 @@ export default function Designathon2027Page() {
 
                   {/* TAB 1: REGISTRATION FORM */}
                   {activeTab === 'register' && (
-                     regResult ? (
+                     isSubmissionClosed ? (
+                        <div className="text-center py-10 space-y-4">
+                           <h3 className="text-xl font-bold text-slate-900">
+                              Registration Closed
+                           </h3>
+                           <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto font-normal leading-relaxed">
+                              Registration and submissions for the NACOSS FUOYE New Year Designathon 2027 closed on <span className="font-semibold text-slate-900">December 27, 2026</span>. Stay tuned for evaluation, voting, and winner announcements!
+                           </p>
+                           <div className="pt-2">
+                              <a
+                                 href={DESIGNATHON_CONFIG.whatsappGroupUrl}
+                                 target="_blank"
+                                 rel="noopener noreferrer"
+                                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-all"
+                              >
+                                 <span>Join WhatsApp Group for Updates</span>
+                              </a>
+                           </div>
+                        </div>
+                     ) : regResult ? (
                         <div className="text-center py-6 space-y-6">
                            <CheckCircle2 className="w-12 h-12 text-primary mx-auto" />
                            <div className="space-y-2">
@@ -1229,7 +1333,26 @@ export default function Designathon2027Page() {
 
                   {/* TAB 2: DESIGN SUBMISSION FORM */}
                   {activeTab === 'submit' && (
-                     !isSubmissionOpen ? (
+                     isSubmissionClosed ? (
+                        <div className="text-center py-10 space-y-4">
+                           <h3 className="text-xl font-bold text-slate-900">
+                              Submissions Closed
+                           </h3>
+                           <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto font-normal leading-relaxed">
+                              The submission window closed on <span className="font-semibold text-slate-900">December 27, 2026</span>. Entries are now moving to evaluation &amp; public voting (December 28–30, 2026).
+                           </p>
+                           <div className="pt-2">
+                              <a
+                                 href={DESIGNATHON_CONFIG.whatsappGroupUrl}
+                                 target="_blank"
+                                 rel="noopener noreferrer"
+                                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-all"
+                              >
+                                 <span>Join WhatsApp Group for Updates</span>
+                              </a>
+                           </div>
+                        </div>
+                     ) : !isSubmissionOpen ? (
                         <div className="text-center py-10 space-y-4">
                            <h3 className="text-xl font-bold text-slate-900">
                               Design Submission Opens December 6, 2026
@@ -1256,7 +1379,7 @@ export default function Designathon2027Page() {
                               </a>
                            </div>
                         </div>
-                     ) : submittedRef ? (
+                     ) : submittedResult ? (
                         <div className="text-center py-6 space-y-6">
                            <CheckCircle2 className="w-12 h-12 text-primary mx-auto" />
                            <div className="space-y-2">
@@ -1264,21 +1387,21 @@ export default function Designathon2027Page() {
                                  Submission Successful
                               </h3>
                               <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto font-normal">
-                                 Your design has been received for the NACOSS FUOYE New Year Designathon 2027.
+                                 Your design (<span className="font-medium text-slate-800">{submittedResult.fileName}</span>) has been received for the NACOSS FUOYE New Year Designathon 2027.
                               </p>
                            </div>
 
-                           <div className="max-w-xs mx-auto p-5 rounded-2xl bg-emerald-50 space-y-2">
+                           <div className="max-w-sm mx-auto p-5 rounded-2xl bg-emerald-50 space-y-2">
                               <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                                 Submission Reference
+                                 Submission Reference (Matric / JAMB No)
                               </p>
                               <div className="flex items-center justify-center gap-2">
-                                 <span className="text-2xl font-bold font-mono text-emerald-900 tracking-wider">
-                                    {submittedRef}
+                                 <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-900 tracking-wider">
+                                    {submittedResult.referenceCode}
                                  </span>
                                  <button
                                     type="button"
-                                    onClick={() => handleCopyValue(submittedRef, setCopiedSubRef)}
+                                    onClick={() => handleCopyValue(submittedResult.referenceCode, setCopiedSubRef)}
                                     title="Copy Reference ID"
                                     className="p-2 rounded-xl bg-white text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
                                  >
@@ -1286,8 +1409,21 @@ export default function Designathon2027Page() {
                                  </button>
                               </div>
                               <p className="text-xs text-emerald-800 font-normal">
-                                 Keep this reference for future communication.
+                                 {submittedResult.emailSent
+                                    ? `Confirmation email sent to ${submittedResult.email}.`
+                                    : 'Keep this reference for future communication and certificate verification.'}
                               </p>
+                           </div>
+
+                           <div className="flex flex-wrap items-center justify-center gap-3">
+                              <a
+                                 href={DESIGNATHON_CONFIG.whatsappGroupUrl}
+                                 target="_blank"
+                                 rel="noopener noreferrer"
+                                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-all"
+                              >
+                                 <span>Join WhatsApp Group</span>
+                              </a>
                            </div>
 
                            <button
@@ -1564,7 +1700,7 @@ export default function Designathon2027Page() {
                               {isSubmitting ? (
                                  <>
                                     <Loader2 size={18} className="animate-spin" />
-                                    <span>Submitting...</span>
+                                    <span>{uploadStatus || 'Submitting...'}</span>
                                  </>
                               ) : (
                                  <>
