@@ -16,6 +16,7 @@
  */
 
 const SHEET_NAME = "Registrations";
+const SUBMISSIONS_SHEET_NAME = "Submissions";
 const REPLY_TO_EMAIL = "nacossfuoye100@gmail.com";
 const COMPETITION_URL = "https://nacossfuoye.vercel.app/events/designathon-2027";
 const SUBMISSION_URL = "https://nacossfuoye.vercel.app/events/designathon-2027#participate";
@@ -49,6 +50,67 @@ function doPost(e) {
 		}
 
 		const data = JSON.parse(raw);
+
+		// Handle Design Submission Confirmation Email + Sheet Log
+		if (data.type === "submission_confirmation") {
+			const subName = String(data.fullName || "").trim();
+			const subMatric = String(data.matricNumber || "").trim().toUpperCase();
+			const subLevel = String(data.level || "").trim();
+			const subEmail = String(data.email || "").trim().toLowerCase();
+			const subFileName = String(data.fileName || "").trim();
+			const subTools = String(data.toolsUsed || "").trim();
+
+			if (!subName || !subMatric || !subEmail) {
+				return jsonResponse({
+					status: "error",
+					message: "Missing submission confirmation fields.",
+				});
+			}
+
+			const ss = SpreadsheetApp.getActiveSpreadsheet();
+			let subSheet = ss.getSheetByName(SUBMISSIONS_SHEET_NAME);
+			if (!subSheet) {
+				subSheet = ss.insertSheet(SUBMISSIONS_SHEET_NAME);
+				subSheet.appendRow([
+					"Timestamp",
+					"Registration ID (Matric / JAMB)",
+					"Full Name",
+					"Level",
+					"Email",
+					"File Name",
+					"Tools Used",
+					"Status",
+				]);
+			}
+
+			subSheet.appendRow([
+				data.timestamp || new Date().toISOString(),
+				subMatric,
+				subName,
+				subLevel,
+				subEmail,
+				subFileName,
+				subTools,
+				"Submitted",
+			]);
+
+			let studentEmailSent = false;
+			try {
+				sendSubmissionConfirmationEmail({
+					registrationId: subMatric,
+					fullName: subName,
+					level: subLevel,
+					email: subEmail,
+					fileName: subFileName,
+				});
+				studentEmailSent = true;
+			} catch (mailErr) {
+				console.error("Failed to send submission confirmation email:", mailErr);
+			}
+
+			return jsonResponse({ status: "success", studentEmailSent });
+		}
+
 		const fullName = String(data.fullName || "").trim();
 		const registrationId = String(data.matricNumber || data.registrationId || "")
 			.trim()
@@ -258,6 +320,84 @@ function jsonResponse(payload) {
 	return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(
 		ContentService.MimeType.JSON,
 	);
+}
+
+function sendSubmissionConfirmationEmail({
+	registrationId,
+	fullName,
+	level,
+	email,
+	fileName,
+}) {
+	const subject = `Design Received (${registrationId}) — NACOSS FUOYE Designathon 2027`;
+
+	const plainBody =
+		`Hello ${fullName},\n\n` +
+		`Your design entry for the NACOSS FUOYE New Year Designathon 2027 has been received!\n\n` +
+		`SUBMISSION DETAILS:\n` +
+		`• Reference ID (Matric / JAMB No): ${registrationId}\n` +
+		`• Full Name: ${fullName}\n` +
+		`• Level: ${level}\n` +
+		`• Uploaded File: ${fileName || "Design file"}\n\n` +
+		`WHAT HAPPENS NEXT:\n` +
+		`• Submissions close on December 27, 2026.\n` +
+		`• Shortlisted entries move to Evaluation & Public Voting (December 28–30, 2026).\n` +
+		`• Winners will be announced on December 31, 2026.\n\n` +
+		`Join the official WhatsApp group for updates:\n${WHATSAPP_GROUP_URL}\n\n` +
+		`Best of luck,\n` +
+		`NACOSS FUOYE — Department of Computer Science`;
+
+	const htmlBody = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: auto; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+         <div style="background: linear-gradient(135deg, #039133 0%, #026624 100%); padding: 28px 24px; text-align: center; color: #ffffff;">
+            <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #dcfce7;">
+               NACOSS FUOYE &bull; New Year Designathon 2027
+            </p>
+            <h1 style="margin: 0; font-size: 22px; font-weight: 700;">Design Received!</h1>
+         </div>
+
+         <div style="padding: 28px 24px; color: #334155; line-height: 1.6; font-size: 14px;">
+            <p style="margin-top: 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
+            <p>We have received your entry for the <strong>NACOSS FUOYE New Year Designathon 2027</strong>. Thank you for participating!</p>
+
+            <div style="background-color: #f0fdf4; border-left: 3px solid #039133; padding: 16px 18px; border-radius: 6px; margin: 20px 0;">
+               <p style="margin: 0 0 4px 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #15803d;">
+                  Submission Reference (Matric / JAMB No)
+               </p>
+               <p style="margin: 0; font-size: 20px; font-weight: 700; font-family: monospace; color: #052e16;">
+                  ${escapeHtml(registrationId)}
+               </p>
+               <p style="margin: 6px 0 0 0; font-size: 12px; color: #166534;">
+                  File: <strong>${escapeHtml(fileName || "Uploaded Design")}</strong>
+               </p>
+            </div>
+
+            <p style="font-size: 13px; color: #475569;">
+               Submissions close on <strong>December 27, 2026</strong>. Evaluation &amp; public voting run from <strong>December 28–30</strong>, and winners will be announced on <strong>December 31, 2026</strong>.
+            </p>
+
+            <div style="text-align: center; margin: 24px 0;">
+               <a href="${WHATSAPP_GROUP_URL}" target="_blank" style="display: inline-block; background-color: #039133; color: #ffffff; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none;">
+                  Join WhatsApp Group for Updates
+               </a>
+            </div>
+
+            <p style="margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 16px; font-size: 12px; color: #94a3b8;">
+               Best of luck,<br/>
+               <strong>NACOSS FUOYE</strong> &bull; Department of Computer Science, Federal University Oye-Ekiti
+            </p>
+         </div>
+      </div>
+   `;
+
+	MailApp.sendEmail({
+		to: email,
+		subject,
+		body: plainBody,
+		htmlBody,
+		name: "NACOSS FUOYE Designathon",
+		replyTo: REPLY_TO_EMAIL,
+	});
 }
 
 function escapeHtml(text) {
