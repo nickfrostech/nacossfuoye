@@ -309,6 +309,38 @@ export default function AdminDashBoardHub() {
                         </div>
                      </div>
                   </Link>
+
+                  <Link
+                     href="/admin/designathon"
+                     className="relative group h-full flex flex-col p-6 rounded-2xl overflow-hidden border border-white/20 transition-[transform] duration-300 ease-out active:scale-[0.98] bg-emerald-800/95 text-white backdrop-blur-md"
+                  >
+                     <div className="absolute -bottom-6 -right-6 text-white/10 transition-transform duration-500 group-hover:scale-110 pointer-events-none">
+                        <Trophy size={160} strokeWidth={1.5} />
+                     </div>
+
+                     <div className="relative z-10 flex flex-col h-full">
+                        <div className="flex items-start justify-between mb-4">
+                           <span className="inline-flex items-center rounded-full bg-white/20 px-2.5 py-1 text-xs text-white backdrop-blur-sm border border-white/10 font-medium uppercase tracking-wider">
+                              Designathon 2027
+                           </span>
+                        </div>
+
+                        <div className="flex flex-col flex-1 py-2">
+                           <h3 className="text-xl font-bold text-white leading-snug mb-2">
+                              Designathon Submissions
+                           </h3>
+                           <p className="text-white/80 text-sm font-medium leading-relaxed">
+                              Inspect uploaded designs, view designer details, shortlist entries, and manage submission status.
+                           </p>
+                        </div>
+
+                        <div className="mt-auto flex justify-between items-center border-t border-white/20 pt-4">
+                           <div className="flex items-center text-sm font-semibold text-white opacity-90 group-hover:opacity-100 transition-opacity">
+                              Review Entries <ArrowRight size={16} className="ml-1 transition-transform group-hover:translate-x-1 duration-300 ease-out" />
+                           </div>
+                        </div>
+                     </div>
+                  </Link>
                </div>
             </section>
          )}
