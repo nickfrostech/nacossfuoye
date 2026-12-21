@@ -16,6 +16,7 @@ export const DESIGNATHON_CONFIG = {
    publicationIso: '2027-01-01T00:00:00+01:00',
    softwareDirectorWhatsapp: '2348114855342',
    whatsappGroupUrl: 'https://chat.whatsapp.com/EtfON4YWOiqIpyKpKy4bdt?s=sh&p=a&iam=2',
+   whatsappChannelUrl: 'https://whatsapp.com/channel/0029VaikWEcGOj9fZKC4sK2N',
    contactEmail: 'nacossfuoye100@gmail.com',
    maxFileSizeBytes: 20 * 1024 * 1024, // 20 MB
    acceptedMimeTypes: ['image/png', 'image/jpeg'],

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import {
    ArrowRight,
    Check,
@@ -557,6 +558,13 @@ export default function Designathon2027Page() {
                      >
                         <span>Submit Design</span>
                      </button>
+
+                     <Link
+                        href="/events/designathon-2027/gallery"
+                        className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-white/25 hover:bg-white/10 text-white font-semibold text-sm transition-all active:scale-95"
+                     >
+                        <span>Entries Gallery</span>
+                     </Link>
                   </div>
                </div>
 
@@ -1070,7 +1078,10 @@ export default function Designathon2027Page() {
                      Example: A Judges&apos; score of <span className="font-semibold text-slate-800">85</span> and a Public score of <span className="font-semibold text-slate-800">90</span> yields a final score of <span className="font-semibold text-slate-800">86</span>.
                   </p>
                   <p>
-                     One vote per verified person. No paid votes or vote buying. Individual judges&apos; scores are not exposed before the competition ends.
+                     One vote per verified person. No paid votes or vote buying. Individual judges&apos; scores are not exposed before the competition ends.{' '}
+                     <Link href="/events/designathon-2027/gallery" className="text-primary font-semibold hover:underline">
+                        View Entries Gallery &rarr;
+                     </Link>
                   </p>
                </blockquote>
             </section>

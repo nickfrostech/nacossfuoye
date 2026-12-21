@@ -54,6 +54,7 @@ USING (
 CREATE TABLE IF NOT EXISTS public.designathon_submissions (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   created_at timestamp with time zone NOT NULL DEFAULT now(),
+  entry_code text NULL,
   reference_code text NOT NULL,
   matric_number text NOT NULL,
   full_name text NOT NULL,
@@ -183,5 +184,134 @@ USING (
   bucket_id = 'designathon-submissions'
   AND public.get_user_role() NOT IN ('src', 'elecom')
   AND public.get_user_role() IS NOT NULL
+);
+
+-- =============================================================================
+-- 5. SPECIAL BLIND ENTRY IDs (NYD-01, NYD-02, ...) & PUBLIC GALLERY (OPENS DEC 28)
+-- =============================================================================
+
+-- Add entry_code column cleanly for existing tables
+ALTER TABLE public.designathon_submissions
+  ADD COLUMN IF NOT EXISTS entry_code text;
+
+CREATE SEQUENCE IF NOT EXISTS public.designathon_entry_seq START 1;
+
+-- Backfill permanent NYD-XX codes for any existing submissions (ordered by created_at)
+DO $$
+DECLARE
+  rec RECORD;
+  next_num bigint;
+BEGIN
+  -- Advance sequence past any already-assigned entry_code numbers
+  SELECT COALESCE(MAX(NULLIF(regexp_replace(entry_code, '\D', '', 'g'), '')::bigint), 0)
+  INTO next_num
+  FROM public.designathon_submissions;
+
+  IF next_num > 0 THEN
+    PERFORM setval('public.designathon_entry_seq', next_num, true);
+  END IF;
+
+  FOR rec IN
+    SELECT id FROM public.designathon_submissions
+    WHERE entry_code IS NULL OR trim(entry_code) = ''
+    ORDER BY created_at ASC, id ASC
+  LOOP
+    UPDATE public.designathon_submissions
+    SET entry_code = 'NYD-' || lpad(nextval('public.designathon_entry_seq')::text, 2, '0')
+    WHERE id = rec.id;
+  END LOOP;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'designathon_submissions_entry_code_unique'
+  ) THEN
+    ALTER TABLE public.designathon_submissions
+      ADD CONSTRAINT designathon_submissions_entry_code_unique UNIQUE (entry_code);
+  END IF;
+END $$;
+
+-- Automatically assign NYD-XX to every new submission
+CREATE OR REPLACE FUNCTION public.assign_designathon_entry_code()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.entry_code IS NULL OR trim(NEW.entry_code) = '' THEN
+    NEW.entry_code := 'NYD-' || lpad(nextval('public.designathon_entry_seq')::text, 2, '0');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_assign_designathon_entry_code ON public.designathon_submissions;
+CREATE TRIGGER trg_assign_designathon_entry_code
+BEFORE INSERT ON public.designathon_submissions
+FOR EACH ROW EXECUTE FUNCTION public.assign_designathon_entry_code();
+
+-- Privacy-safe Gallery RPC:
+-- - Strictly locked until December 28, 2026 00:00:00 WAT for everyone.
+-- - Never exposes student names, matric numbers, emails, or WhatsApp numbers.
+CREATE OR REPLACE FUNCTION public.get_designathon_gallery()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_open_at timestamptz := '2026-12-28 00:00:00+01'::timestamptz;
+  v_is_open boolean := now() >= v_open_at;
+  v_entries jsonb := '[]'::jsonb;
+BEGIN
+  IF NOT v_is_open THEN
+    RETURN jsonb_build_object(
+      'open', false,
+      'opens_at', v_open_at,
+      'entries', '[]'::jsonb
+    );
+  END IF;
+
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', s.id,
+        'entry_code', s.entry_code,
+        'concept', s.concept,
+        'tools_used', COALESCE(s.tools_used, '{}'::text[]),
+        'file_path', s.file_path,
+        'created_at', s.created_at
+      )
+      ORDER BY s.entry_code ASC, s.created_at ASC
+    ),
+    '[]'::jsonb
+  )
+  INTO v_entries
+  FROM public.designathon_submissions s
+  WHERE COALESCE(s.status, 'pending') <> 'rejected';
+
+  RETURN jsonb_build_object(
+    'open', true,
+    'opens_at', v_open_at,
+    'entries', v_entries
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_designathon_gallery() TO anon, authenticated;
+
+-- Allow public viewing of non-rejected design files ONLY once judging opens (Dec 28, 2026)
+DROP POLICY IF EXISTS "Public can view gallery files after judging opens" ON storage.objects;
+CREATE POLICY "Public can view gallery files after judging opens" ON storage.objects
+FOR SELECT TO anon, authenticated
+USING (
+  bucket_id = 'designathon-submissions'
+  AND now() >= '2026-12-28 00:00:00+01'::timestamptz
+  AND EXISTS (
+    SELECT 1 FROM public.designathon_submissions s
+    WHERE s.file_path = storage.objects.name
+      AND COALESCE(s.status, 'pending') <> 'rejected'
+  )
 );
 
