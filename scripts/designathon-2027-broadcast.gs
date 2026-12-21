@@ -33,7 +33,7 @@ const BROADCAST_CONFIG = {
 	softwareDirectorWhatsapp: "2348114855342",
 };
 
-const JAMB_REGEX = /^\d{10}[A-Z]{2}$/i;
+const JAMB_REGEX = /^\d{8,12}[A-Z]{2}$/i;
 
 function getRegistrationsSheet() {
 	const ss = BROADCAST_CONFIG.spreadsheetId
@@ -429,6 +429,137 @@ function sendOtherDepartmentEmail({ email, fullName, matricNumber, level }) {
 
             <p style="margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 16px; font-size: 12px; color: #94a3b8;">
                Warm regards,<br/>
+               <strong>NACOSS FUOYE</strong> &bull; Department of Computer Science, FUOYE
+            </p>
+         </div>
+      </div>
+   `;
+
+	MailApp.sendEmail({
+		to: email,
+		subject,
+		body: plainBody,
+		htmlBody,
+		name: BROADCAST_CONFIG.senderName,
+		replyTo: BROADCAST_CONFIG.replyTo,
+	});
+}
+
+/**
+ * RECOVERY: Sends a correction & apology email ONLY to 100L JAMB registrants
+ * (and re-sends the proper correction email to non-100L JAMB registrants like Samuel)
+ * who were mistakenly emailed as INVALID_DEPARTMENT due to the earlier regex bug.
+ */
+function sendJambCorrectionEmails() {
+	const sheet = getRegistrationsSheet();
+	const values = sheet.getDataRange().getValues();
+	if (values.length <= 1) return;
+
+	const cols = getColumnMap(values[0]);
+	const statusColIndex = cols.broadcastStatus;
+	if (statusColIndex === -1) {
+		Logger.log("Broadcast Status column not found.");
+		return;
+	}
+
+	let sentCount = 0;
+
+	for (let i = 1; i < values.length; i++) {
+		const row = values[i];
+		const matricNumber = String(row[cols.matric] || "").trim().toUpperCase();
+		const fullName = String(row[cols.fullName] || "").trim();
+		const level = String(row[cols.level] || "").trim();
+		const email = String(row[cols.email] || "").trim().toLowerCase();
+		const prevStatus = String(row[statusColIndex] || "").trim();
+
+		if (!email || !email.includes("@")) continue;
+		// Only target JAMB registrants who were previously sent INVALID_DEPARTMENT
+		if (!JAMB_REGEX.test(matricNumber)) continue;
+		if (!prevStatus.startsWith("SENT:INVALID_DEPARTMENT")) continue;
+
+		const { category, issues } = classifyRegistrant({ matricNumber, fullName, level });
+
+		try {
+			if (category === "VALID") {
+				sendJambValidApologyEmail({ email, fullName, matricNumber });
+				sheet
+					.getRange(i + 1, statusColIndex + 1)
+					.setValue(`SENT:VALID_CORRECTED (${new Date().toISOString().slice(0, 10)})`);
+				sentCount++;
+			} else if (category === "NEEDS_CORRECTION") {
+				sendCorrectionNeededEmail({ email, fullName, matricNumber, level, issues });
+				sheet
+					.getRange(i + 1, statusColIndex + 1)
+					.setValue(`SENT:NEEDS_CORRECTION (${new Date().toISOString().slice(0, 10)})`);
+				sentCount++;
+			}
+			Utilities.sleep(400);
+		} catch (err) {
+			Logger.log(`FAILED recovery Row ${i + 1} (${email}): ${err}`);
+		}
+	}
+
+	Logger.log(`Recovery complete. Correction emails sent: ${sentCount}`);
+}
+
+function sendJambValidApologyEmail({ email, fullName, matricNumber }) {
+	const subject = "Correction: Your Designathon 2027 Registration Is Valid — Submissions Are Open!";
+
+	const plainBody =
+		`Hello ${fullName},\n\n` +
+		`Please disregard our previous eligibility notice email — it was sent in error due to an automated filter issue with 100 Level JAMB Registration Numbers.\n\n` +
+		`Your registration for the NACOSS FUOYE New Year Designathon 2027 IS VALID and active! You do NOT need to re-register.\n\n` +
+		`Your Registration ID (use this exact ID when submitting): ${matricNumber}\n\n` +
+		`Design submissions are now OPEN until December 27, 2026 (11:59 PM):\n` +
+		`• Include all 3 official logos (NACOSS FUOYE, FUOYE, and The Binaries).\n` +
+		`• Format: PNG, JPEG, or JPG (max 20 MB).\n` +
+		`• Strictly 1 entry per participant.\n\n` +
+		`Submit your design here:\n${BROADCAST_CONFIG.submissionUrl}\n\n` +
+		`Join the official WhatsApp group:\n${BROADCAST_CONFIG.whatsappGroupUrl}\n\n` +
+		`We sincerely apologise for the confusion, and we look forward to seeing your design!\n\n` +
+		`Best of luck,\nNACOSS FUOYE — Department of Computer Science`;
+
+	const htmlBody = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+         <div style="background: linear-gradient(135deg, #039133 0%, #026624 100%); padding: 28px 24px; text-align: center; color: #ffffff;">
+            <p style="margin: 0 0 6px 0; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #dcfce7;">
+               NACOSS FUOYE &bull; New Year Designathon 2027
+            </p>
+            <h1 style="margin: 0; font-size: 21px; font-weight: 700;">Correction: Your Registration Is Valid!</h1>
+         </div>
+         <div style="padding: 28px 24px; color: #334155; line-height: 1.6; font-size: 14px;">
+            <p style="margin-top: 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
+            <p>Please <strong>disregard our previous eligibility notice email</strong> — it was sent in error due to an automated check that mistakenly flagged 100 Level JAMB Registration Numbers.</p>
+            <p>Your registration for the <strong>NACOSS FUOYE New Year Designathon 2027</strong> is <strong>100% valid and active</strong>. You do <strong>not</strong> need to re-register, and submissions are now open!</p>
+
+            <div style="background: #f0fdf4; border-left: 3px solid #039133; padding: 14px 18px; border-radius: 6px; margin: 20px 0;">
+               <p style="margin: 0 0 4px 0; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #15803d;">
+                  Your Active Registration ID (Use this to submit)
+               </p>
+               <p style="margin: 0; font-size: 19px; font-weight: 700; font-family: monospace; color: #052e16;">
+                  ${escapeHtml(matricNumber)}
+               </p>
+            </div>
+
+            <ul style="padding-left: 18px; margin: 16px 0; color: #475569;">
+               <li>Include <strong>all 3 official logos</strong> (NACOSS FUOYE, FUOYE, and The Binaries).</li>
+               <li>Accepted formats: <strong>PNG, JPEG, or JPG</strong> (max <strong>20 MB</strong>).</li>
+               <li>Submission closes: <strong>December 27, 2026 (11:59 PM)</strong>.</li>
+            </ul>
+
+            <div style="text-align: center; margin: 24px 0;">
+               <a href="${BROADCAST_CONFIG.submissionUrl}" target="_blank" style="display: inline-block; background: #039133; color: #ffffff; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; margin: 4px;">
+                  Submit Your Design &rarr;
+               </a>
+               <a href="${BROADCAST_CONFIG.whatsappGroupUrl}" target="_blank" style="display: inline-block; background: #0f172a; color: #ffffff; padding: 12px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; margin: 4px;">
+                  Join WhatsApp Group
+               </a>
+            </div>
+
+            <p style="font-size: 13px; color: #475569;">We sincerely apologise for the mix-up and look forward to receiving your entry!</p>
+
+            <p style="margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 16px; font-size: 12px; color: #94a3b8;">
+               Best of luck,<br/>
                <strong>NACOSS FUOYE</strong> &bull; Department of Computer Science, FUOYE
             </p>
          </div>
