@@ -9,7 +9,6 @@ import {
    GraduationCap
 } from 'lucide-react';
 import { PORTAL_CONTRIBUTORS } from '@/data/portal-updates';
-import RepoStatsCard from '@/components/home/RepoStatsCard';
 
 const REPO_URL = 'https://github.com/nickfrostech/nacossfuoye';
 
@@ -114,11 +113,6 @@ export default function ContributorsSection() {
                   </a>
                </div>
             </div>
-         </div>
-
-         {/* GitHub Weekly Update Flyer Card at the end of contributors */}
-         <div className="mt-12 pt-4">
-            <RepoStatsCard />
          </div>
       </section>
    );
